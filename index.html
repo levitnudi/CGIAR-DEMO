@@ -1,0 +1,796 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>AedesWatch — AI Vector Surveillance & Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/@phosphor-icons/web"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    body { font-family: 'Poppins', sans-serif; }
+    .leaflet-container { background: #0f172a; border-radius: 0.75rem; z-index: 10; }
+    /* Smooth scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+  </style>
+  
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen pb-24 md:pb-12">
+
+  <!-- Top Sticky Header -->
+  <header class="sticky top-0 z-40 bg-slate-900/95 backdrop-blur border-b border-slate-800 px-4 py-3">
+    <div class="max-w-6xl mx-auto flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
+          <i class="ph-fill ph-bug text-xl"></i>
+        </div>
+        <div>
+          <h1 class="text-sm md:text-base font-semibold leading-tight">AedesWatch</h1>
+          <p class="text-[11px] text-slate-400">One Health AI Surveillance • HoA &amp; India</p>
+        </div>
+      </div>
+
+      <!-- Desktop Navigation Switcher -->
+      <nav class="hidden md:flex items-center bg-slate-950 p-1 rounded-xl border border-slate-800">
+        <button id="navTopScreener" onclick="switchView('screener')"
+          class="px-4 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition bg-emerald-500 text-slate-950">
+          <i class="ph-bold ph-camera"></i> Field Screener
+        </button>
+        <button id="navTopDashboard" onclick="switchView('dashboard')"
+          class="px-4 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition text-slate-300 hover:text-white">
+          <i class="ph-bold ph-chart-line-up"></i> Dashboard
+          <span id="navBadgeDesktop" class="ml-1 px-1.5 py-0.5 text-[10px] rounded-full bg-slate-800 text-emerald-400">0</span>
+        </button>
+      </nav>
+
+      <!-- GPS Status Pill -->
+      <span id="gpsStatus" class="text-[11px] px-2.5 py-1 rounded-full bg-slate-800 text-amber-400 flex items-center gap-1 shrink-0">
+        <i class="ph ph-map-pin"></i> <span class="hidden sm:inline">Locating...</span>
+      </span>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-4 pt-5">
+
+    <!-- ==================== VIEW 1: FIELD SCREENER ==================== -->
+    <div id="viewScreener" class="max-w-lg mx-auto space-y-5">
+
+      <!-- Quick Banner to Dashboard -->
+      <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-3 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-blue-500/15 text-blue-400 flex items-center justify-center shrink-0">
+            <i class="ph-fill ph-database text-lg"></i>
+          </div>
+          <div>
+            <p class="text-xs font-semibold text-white"><span id="quickCount">0</span> Reports Stored Locally</p>
+            <p class="text-[10px] text-slate-400">Synced instantly with dashboard</p>
+          </div>
+        </div>
+        <button onclick="switchView('dashboard')"
+          class="shrink-0 text-xs font-semibold text-emerald-400 hover:text-emerald-300 flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 transition">
+          Go to Dashboard <i class="ph-bold ph-arrow-right"></i>
+        </button>
+      </div>
+
+      <!-- Step 1: Camera Capture -->
+      <section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-semibold flex items-center gap-2">
+            <span class="w-5 h-5 rounded-full bg-emerald-500 text-slate-950 text-xs font-bold flex items-center justify-center">1</span>
+            Capture Specimen
+          </h2>
+          <span class="text-[11px] text-slate-400">Native Camera • Macro Ready</span>
+        </div>
+
+        <div class="relative w-full aspect-square sm:aspect-[4/3] bg-slate-950 rounded-xl border-2 border-dashed border-slate-700 overflow-hidden flex items-center justify-center">
+          <img id="previewImg" class="hidden w-full h-full object-cover" alt="Captured mosquito specimen" />
+
+          <div id="guideOverlay" class="text-center px-6 space-y-2">
+            <div class="w-32 h-32 mx-auto rounded-full border-2 border-dashed border-emerald-400/70 flex items-center justify-center bg-emerald-500/5">
+              <i class="ph ph-camera text-4xl text-emerald-400/80"></i>
+            </div>
+            <p class="text-xs text-slate-300 font-medium">Place mosquito on plain white paper in bright light</p>
+            <p class="text-[11px] text-slate-500">Uses your phone's default camera for sharpest focus</p>
+          </div>
+
+          <div id="analyzingOverlay" class="hidden absolute inset-0 bg-slate-950/85 backdrop-blur-sm flex flex-col items-center justify-center gap-2">
+            <i class="ph ph-circle-notch animate-spin text-4xl text-emerald-400"></i>
+            <p class="text-xs font-medium text-emerald-300">Analyzing wing pattern &amp; morphology...</p>
+          </div>
+        </div>
+
+        <!-- Default Rear Camera Input -->
+        <input id="cameraInput" type="file" accept="image/*" capture="environment" class="hidden" />
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <button onclick="document.getElementById('cameraInput').click()"
+            class="bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] text-slate-950 font-semibold text-xs py-3 rounded-xl flex items-center justify-center gap-1.5 transition">
+            <i class="ph-bold ph-camera"></i> Open Camera
+          </button>
+          <button id="classifyBtn" onclick="runClassification()" disabled
+            class="bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold text-xs py-3 rounded-xl flex items-center justify-center gap-1.5 transition">
+            <i class="ph-bold ph-sparkle"></i> Identify Species
+          </button>
+        </div>
+      </section>
+
+      <!-- AI Result Card -->
+      <section id="resultCard" class="hidden bg-slate-900 border border-emerald-500/40 rounded-2xl p-4 space-y-3">
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <span class="text-[10px] uppercase tracking-wider font-semibold text-emerald-400">AI Screening Result</span>
+            <h3 id="resSpecies" class="text-lg font-bold text-white italic">Aedes aegypti</h3>
+            <p id="resRisk" class="text-xs text-amber-400 font-medium mt-0.5">High Risk: Dengue • RVF • LSD</p>
+          </div>
+          <div class="text-right">
+            <div id="resConfidence" class="text-2xl font-bold text-emerald-400">91%</div>
+            <span class="text-[10px] text-slate-400">Confidence</span>
+          </div>
+        </div>
+        <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+          <div id="resBar" class="h-full bg-emerald-400 rounded-full transition-all duration-500" style="width: 91%"></div>
+        </div>
+      </section>
+
+      <!-- Step 2: Field Context & Prevention -->
+      <section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-4">
+        <h2 class="text-sm font-semibold flex items-center gap-2">
+          <span class="w-5 h-5 rounded-full bg-emerald-500 text-slate-950 text-xs font-bold flex items-center justify-center">2</span>
+          Field Context &amp; Prevention
+        </h2>
+
+        <div>
+          <label class="block text-[11px] text-slate-400 mb-1">County / Surveillance Site</label>
+          <select id="countyInput" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500">
+            <option value="Garissa">Garissa (Kenya)</option>
+            <option value="Marsabit">Marsabit (Kenya)</option>
+            <option value="Wajir">Wajir (Kenya)</option>
+            <option value="Isiolo">Isiolo (Kenya)</option>
+            <option value="Rajasthan">Rajasthan (India — Comparison)</option>
+            <option value="Gujarat">Gujarat (India — Comparison)</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="block text-[11px] text-slate-400 mb-1.5">Observed Host Symptoms (Optional)</label>
+          <div class="grid grid-cols-1 gap-2 text-xs">
+            <label class="flex items-center gap-2.5 bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 cursor-pointer hover:border-slate-700 transition">
+              <input type="checkbox" value="LSD" class="symptom-cb accent-emerald-500 w-4 h-4" />
+              <span><strong>LSD:</strong> Cattle skin nodules, fever, or milk drop</span>
+            </label>
+            <label class="flex items-center gap-2.5 bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 cursor-pointer hover:border-slate-700 transition">
+              <input type="checkbox" value="RVF" class="symptom-cb accent-emerald-500 w-4 h-4" />
+              <span><strong>RVF:</strong> Sudden abortions or young livestock deaths</span>
+            </label>
+            <label class="flex items-center gap-2.5 bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 cursor-pointer hover:border-slate-700 transition">
+              <input type="checkbox" value="Dengue" class="symptom-cb accent-emerald-500 w-4 h-4" />
+              <span><strong>Dengue:</strong> Human fever &amp; joint pain cluster</span>
+            </label>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-[11px] text-slate-400 mb-1">Immediate Action Taken</label>
+          <select id="actionInput" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500">
+            <option value="Trap logged only">Trap logged only</option>
+            <option value="Standing water drained">Standing water drained / covered</option>
+            <option value="Vet team alerted">Sub-county vet team alerted</option>
+            <option value="Repellent / vaccination advised">Farmer advised on repellents / vaccination</option>
+          </select>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+          <button onclick="saveReport()"
+            class="w-full bg-blue-600 hover:bg-blue-500 active:scale-[0.98] text-white font-semibold text-xs py-3 rounded-xl flex items-center justify-center gap-1.5 transition">
+            <i class="ph-bold ph-paper-plane-tilt"></i> Report to Surveillance
+          </button>
+          <button onclick="switchView('dashboard')"
+            class="w-full bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-400 font-semibold text-xs py-3 rounded-xl flex items-center justify-center gap-1.5 transition">
+            <i class="ph-bold ph-chart-line-up"></i> Go to Dashboard
+          </button>
+        </div>
+      </section>
+    </div>
+
+    <!-- ==================== VIEW 2: SURVEILLANCE DASHBOARD ==================== -->
+    <div id="viewDashboard" class="hidden space-y-5">
+
+      <!-- Dashboard Header Actions -->
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 class="text-lg font-bold text-white">Surveillance &amp; Risk Dashboard</h2>
+          <p class="text-xs text-slate-400">Live data pulled from browser <code>localStorage</code> • Pre-seeded for demo</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button onclick="switchView('screener')"
+            class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs px-3.5 py-2 rounded-xl flex items-center gap-1.5 transition">
+            <i class="ph-bold ph-plus"></i> New Field Report
+          </button>
+          <button onclick="exportCSV()"
+            class="bg-slate-800 hover:bg-slate-700 text-white font-medium text-xs px-3.5 py-2 rounded-xl flex items-center gap-1.5 transition border border-slate-700">
+            <i class="ph ph-download-simple"></i> Export CSV
+          </button>
+          <button onclick="resetDemoData()"
+            class="bg-slate-900 hover:bg-rose-950/60 text-slate-400 hover:text-rose-400 font-medium text-xs px-3 py-2 rounded-xl flex items-center gap-1.5 transition border border-slate-800">
+            <i class="ph ph-arrows-counter-clockwise"></i> Reset Demo
+          </button>
+        </div>
+      </div>
+
+      <!-- KPI Cards -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+          <p class="text-[11px] text-slate-400 flex items-center gap-1.5"><i class="ph ph-clipboard-text text-blue-400"></i> Total Reports</p>
+          <p id="kpiTotal" class="text-2xl font-bold text-white mt-1">0</p>
+        </div>
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+          <p class="text-[11px] text-slate-400 flex items-center gap-1.5"><i class="ph ph-bug text-amber-400"></i> Aedes Detections</p>
+          <p id="kpiAedes" class="text-2xl font-bold text-amber-400 mt-1">0</p>
+        </div>
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+          <p class="text-[11px] text-slate-400 flex items-center gap-1.5"><i class="ph ph-warning-circle text-rose-400"></i> LSD / RVF Signals</p>
+          <p id="kpiLivestock" class="text-2xl font-bold text-rose-400 mt-1">0</p>
+        </div>
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+          <p class="text-[11px] text-slate-400 flex items-center gap-1.5"><i class="ph ph-shield-check text-emerald-400"></i> Actions Taken</p>
+          <p id="kpiActions" class="text-2xl font-bold text-emerald-400 mt-1">0</p>
+        </div>
+      </div>
+
+      <!-- Climate Change Impact Simulator + Seasonal Chart -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-4">
+          <div>
+            <h3 class="text-sm font-semibold text-white flex items-center gap-2">
+              <i class="ph-fill ph-cloud-rain text-blue-400"></i> Climate Impact Simulator
+            </h3>
+            <p class="text-[11px] text-slate-400 mt-0.5">Adjust anomalies to project seasonal vector surge</p>
+          </div>
+
+          <div class="space-y-1">
+            <div class="flex justify-between text-xs">
+              <span class="text-slate-300">Rainfall Anomaly</span>
+              <span id="rainVal" class="font-semibold text-blue-400">+0%</span>
+            </div>
+            <input id="rainSlider" type="range" min="-30" max="80" value="0" oninput="updateClimateChart()"
+              class="w-full accent-blue-500 cursor-pointer" />
+          </div>
+
+          <div class="space-y-1">
+            <div class="flex justify-between text-xs">
+              <span class="text-slate-300">Temperature Shift</span>
+              <span id="tempVal" class="font-semibold text-amber-400">+0.0°C</span>
+            </div>
+            <input id="tempSlider" type="range" min="-1" max="4" step="0.5" value="0" oninput="updateClimateChart()"
+              class="w-full accent-amber-500 cursor-pointer" />
+          </div>
+
+          <div id="advisoryBox" class="bg-slate-950 border border-slate-800 rounded-xl p-3 text-[11px] space-y-1">
+            <span class="font-semibold text-emerald-400 uppercase tracking-wide text-[10px]">Recommended Action</span>
+            <p id="advisoryText" class="text-slate-300">Maintain routine community trap screening and water-trough inspections.</p>
+          </div>
+        </div>
+
+        <div class="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-2xl p-4">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="text-sm font-semibold text-white">Seasonal Vector &amp; Disease Dynamics (Projected)</h3>
+            <span class="text-[10px] text-slate-400">HoA Long &amp; Short Rains</span>
+          </div>
+          <div class="h-56 sm:h-64">
+            <canvas id="seasonalChart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Map + Species Breakdown -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div class="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-semibold text-white flex items-center gap-2">
+              <i class="ph-fill ph-map-trifold text-emerald-400"></i> Live Field Report Map
+            </h3>
+            <div class="flex items-center gap-3 text-[10px] text-slate-400">
+              <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-rose-500"></span> Symptom Alert</span>
+              <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-amber-400"></span> Aedes Trap</span>
+              <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-400"></span> Other</span>
+            </div>
+          </div>
+          <div id="map" class="w-full h-64 sm:h-72"></div>
+        </div>
+
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col">
+          <h3 class="text-sm font-semibold text-white mb-3">Species Distribution</h3>
+          <div class="h-52 flex-1 flex items-center justify-center">
+            <canvas id="speciesChart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Filterable Reports Table -->
+      <section class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
+        <div class="p-4 border-b border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <h3 class="text-sm font-semibold text-white">Submitted Field Reports</h3>
+          <input id="searchInput" type="text" oninput="renderDashboard()" placeholder="Filter by county, species, or action..."
+            class="bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500 w-full sm:w-64" />
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-slate-950/70 text-slate-400 uppercase text-[10px] tracking-wider">
+              <tr>
+                <th class="px-4 py-3">Date</th>
+                <th class="px-4 py-3">Site</th>
+                <th class="px-4 py-3">Species</th>
+                <th class="px-4 py-3">Symptoms</th>
+                <th class="px-4 py-3">Action Taken</th>
+                <th class="px-4 py-3 text-right">Remove</th>
+              </tr>
+            </thead>
+            <tbody id="reportsTableBody" class="divide-y divide-slate-800/70 text-slate-300"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+  </main>
+
+  <!-- Mobile Bottom Navigation Bar -->
+  <nav class="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-slate-900/95 backdrop-blur border-t border-slate-800 px-6 py-2.5 flex items-center justify-around">
+    <button id="navBotScreener" onclick="switchView('screener')"
+      class="flex flex-col items-center gap-0.5 text-emerald-400">
+      <i class="ph-fill ph-camera text-xl"></i>
+      <span class="text-[10px] font-semibold">Screener</span>
+    </button>
+    <button id="navBotDashboard" onclick="switchView('dashboard')"
+      class="relative flex flex-col items-center gap-0.5 text-slate-400">
+      <i class="ph-fill ph-chart-line-up text-xl"></i>
+      <span class="text-[10px] font-semibold">Dashboard</span>
+      <span id="navBadgeMobile" class="absolute -top-1 -right-3 px-1.5 py-0.2 text-[9px] font-bold rounded-full bg-emerald-500 text-slate-950">0</span>
+    </button>
+  </nav>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="hidden fixed bottom-20 md:bottom-6 right-4 z-50 bg-emerald-500 text-slate-950 text-xs font-semibold px-4 py-2.5 rounded-xl shadow-lg flex items-center gap-2">
+    <i class="ph-bold ph-check-circle text-base"></i> <span id="toastMsg">Saved!</span>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'aedes_watch_reports_v1';
+    let currentCoords = { lat: null, lng: null };
+    let lastResult = null;
+    let currentImageData = null;
+    let map = null;
+    let markerGroup = null;
+    let seasonalChart = null;
+    let speciesChart = null;
+
+    // Approximate coordinates for fallback pins when user GPS is unavailable
+    const SITE_COORDS = {
+      'Garissa': [-0.4532, 39.6461],
+      'Marsabit': [2.3284, 37.9899],
+      'Wajir': [1.7471, 40.0573],
+      'Isiolo': [0.3546, 37.5822],
+      'Rajasthan': [27.0238, 74.2179],
+      'Gujarat': [22.2587, 71.1924]
+    };
+
+    const DEMO_SEED = [
+      { id: 101, timestamp: '12/20/2026, 08:40', county: 'Garissa', lat: -0.453, lng: 39.646, species: 'Aedes aegypti', confidence: '92%', symptoms: ['RVF', 'LSD'], action: 'Vet team alerted' },
+      { id: 102, timestamp: '12/19/2026, 16:15', county: 'Marsabit', lat: 2.328, lng: 37.990, species: 'Aedes albopictus', confidence: '86%', symptoms: ['LSD'], action: 'Standing water drained' },
+      { id: 103, timestamp: '12/18/2026, 11:05', county: 'Wajir', lat: 1.747, lng: 40.057, species: 'Culex pipiens', confidence: '79%', symptoms: [], action: 'Trap logged only' },
+      { id: 104, timestamp: '12/16/2026, 09:20', county: 'Isiolo', lat: 0.355, lng: 37.582, species: 'Aedes aegypti', confidence: '90%', symptoms: ['Dengue'], action: 'Repellent / vaccination advised' },
+      { id: 105, timestamp: '12/15/2026, 14:50', county: 'Rajasthan', lat: 27.024, lng: 74.218, species: 'Aedes aegypti', confidence: '94%', symptoms: ['LSD', 'Dengue'], action: 'Vet team alerted' },
+      { id: 106, timestamp: '12/14/2026, 07:30', county: 'Gujarat', lat: 22.259, lng: 71.192, species: 'Anopheles gambiae', confidence: '88%', symptoms: [], action: 'Standing water drained' }
+    ];
+
+    function getReports() {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(DEMO_SEED));
+        return [...DEMO_SEED];
+      }
+      return JSON.parse(raw);
+    }
+
+    function updateBadges() {
+      const count = getReports().length;
+      document.getElementById('navBadgeDesktop').textContent = count;
+      document.getElementById('navBadgeMobile').textContent = count;
+      document.getElementById('quickCount').textContent = count;
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      document.getElementById('toastMsg').textContent = msg;
+      t.classList.remove('hidden');
+      setTimeout(() => t.classList.add('hidden'), 2600);
+    }
+
+    // View Switcher (Screener <-> Dashboard)
+    function switchView(view) {
+      const isDash = view === 'dashboard';
+      document.getElementById('viewScreener').classList.toggle('hidden', isDash);
+      document.getElementById('viewDashboard').classList.toggle('hidden', !isDash);
+
+      // Desktop nav styles
+      document.getElementById('navTopScreener').className = !isDash
+        ? 'px-4 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition bg-emerald-500 text-slate-950'
+        : 'px-4 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition text-slate-300 hover:text-white';
+      document.getElementById('navTopDashboard').className = isDash
+        ? 'px-4 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition bg-emerald-500 text-slate-950'
+        : 'px-4 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition text-slate-300 hover:text-white';
+
+      // Mobile nav styles
+      document.getElementById('navBotScreener').className = !isDash
+        ? 'flex flex-col items-center gap-0.5 text-emerald-400'
+        : 'flex flex-col items-center gap-0.5 text-slate-400';
+      document.getElementById('navBotDashboard').className = isDash
+        ? 'relative flex flex-col items-center gap-0.5 text-emerald-400'
+        : 'relative flex flex-col items-center gap-0.5 text-slate-400';
+
+      if (isDash) {
+        renderDashboard();
+        setTimeout(() => { if (map) map.invalidateSize(); }, 150);
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    // GPS
+    function initGPS() {
+      const badge = document.getElementById('gpsStatus');
+      if (!navigator.geolocation) {
+        badge.innerHTML = '<i class="ph ph-map-pin-line"></i> <span class="hidden sm:inline">Manual</span>';
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          currentCoords.lat = Number(pos.coords.latitude.toFixed(4));
+          currentCoords.lng = Number(pos.coords.longitude.toFixed(4));
+          badge.className = 'text-[11px] px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-400 flex items-center gap-1 shrink-0';
+          badge.innerHTML = `<i class="ph-fill ph-map-pin"></i> <span class="hidden sm:inline">${currentCoords.lat}, ${currentCoords.lng}</span>`;
+        },
+        () => {
+          badge.className = 'text-[11px] px-2.5 py-1 rounded-full bg-slate-800 text-slate-400 flex items-center gap-1 shrink-0';
+          badge.innerHTML = '<i class="ph ph-map-pin"></i> <span class="hidden sm:inline">Site GPS</span>';
+        },
+        { enableHighAccuracy: true, timeout: 7000 }
+      );
+    }
+
+    // Camera File Handler
+    document.getElementById('cameraInput').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        currentImageData = ev.target.result;
+        const img = document.getElementById('previewImg');
+        img.src = currentImageData;
+        img.classList.remove('hidden');
+        document.getElementById('guideOverlay').classList.add('hidden');
+        document.getElementById('classifyBtn').disabled = false;
+        document.getElementById('resultCard').classList.add('hidden');
+      };
+      reader.readAsDataURL(file);
+    });
+    
+    
+    // Replace with your Roboflow Universe model ID/version and free API key
+// Example model ID: "mosquito-detection-esjag/2" (aegypti, albopictus, culiseta, japonicus-koreicus)
+const ROBOFLOW_MODEL_ID = "mosquito-detection-esjag/2";
+const ROBOFLOW_API_KEY = "tsYXFfWV9Pmhp57Gtp5H";
+
+const RISK_MAP = {
+  "aegypti": "High Risk: Dengue • RVF • LSD",
+  "Aedes aegypti": "High Risk: Dengue • RVF • LSD",
+  "albopictus": "Moderate–High Risk: Dengue • RVF",
+  "Aedes albopictus": "Moderate–High Risk: Dengue • RVF",
+  "Culex pipiens": "Secondary Vector: Monitor RVF",
+  "Anopheles gambiae": "Malaria Vector (Non-Aedes)",
+  "culiseta": "Low–Moderate Risk: Monitor",
+  "japonicus-koreicus": "Secondary Vector: Monitor"
+};
+
+async function runClassification() {
+  if (!currentImageData) return;
+  const overlay = document.getElementById('analyzingOverlay');
+  overlay.classList.remove('hidden');
+
+  try {
+    // Strip the "data:image/...;base64," prefix so Roboflow gets raw base64
+    const base64Image = currentImageData.split(',')[1];
+
+    const url = `https://serverless.roboflow.com/${ROBOFLOW_MODEL_ID}?api_key=${encodeURIComponent(ROBOFLOW_API_KEY)}&confidence=25`;
+
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      body: base64Image
+    });
+
+    if (!response.ok) {
+      throw new Error(`Roboflow API error (${response.status})`);
+    }
+
+    const data = await response.json();
+
+    let species = "No mosquito detected";
+    let pct = 0;
+
+    // Handles both Object Detection and Classification responses from Roboflow
+    if (Array.isArray(data.predictions) && data.predictions.length > 0) {
+      const top = data.predictions.sort((a, b) => b.confidence - a.confidence)[0];
+      species = top.class;
+      pct = Math.round(top.confidence * 100);
+    } else if (data.top) {
+      species = data.top;
+      pct = Math.round((data.confidence || 0) * 100);
+    }
+
+    lastResult = {
+      species,
+      confidence: pct,
+      risk: RISK_MAP[species] || "Unclassified specimen — verify visually"
+    };
+
+    document.getElementById('resSpecies').textContent = lastResult.species;
+    document.getElementById('resRisk').textContent = lastResult.risk;
+    document.getElementById('resConfidence').textContent = `${pct}%`;
+    document.getElementById('resBar').style.width = `${pct}%`;
+    document.getElementById('resultCard').classList.remove('hidden');
+  } catch (err) {
+    alert(`Classification failed: ${err.message}`);
+    console.error(err);
+  } finally {
+    overlay.classList.add('hidden');
+  }
+}
+
+    // AI Classification Stub
+    /*async function runClassification() {
+      if (!currentImageData) return;
+      const overlay = document.getElementById('analyzingOverlay');
+      overlay.classList.remove('hidden');
+      await new Promise((r) => setTimeout(r, 1200));
+
+      const demoPredictions = [
+        { species: 'Aedes aegypti', confidence: 91, risk: 'High Risk: Dengue • RVF • LSD' },
+        { species: 'Aedes albopictus', confidence: 85, risk: 'Moderate–High Risk: Dengue • RVF' },
+        { species: 'Culex pipiens', confidence: 79, risk: 'Secondary Vector: Monitor RVF' },
+        { species: 'Anopheles gambiae', confidence: 88, risk: 'Malaria Vector (Non-Aedes)' }
+      ];
+
+      lastResult = demoPredictions[Math.floor(Math.random() * demoPredictions.length)];
+      document.getElementById('resSpecies').textContent = lastResult.species;
+      document.getElementById('resRisk').textContent = lastResult.risk;
+      document.getElementById('resConfidence').textContent = `${lastResult.confidence}%`;
+      document.getElementById('resBar').style.width = `${lastResult.confidence}%`;
+
+      overlay.classList.add('hidden');
+      document.getElementById('resultCard').classList.remove('hidden');
+    }*/
+
+    // Save Report to LocalStorage
+    function saveReport() {
+      const county = document.getElementById('countyInput').value;
+      const fallback = SITE_COORDS[county] || [-0.45, 39.65];
+      const jitter = () => (Math.random() - 0.5) * 0.15;
+
+      const symptoms = Array.from(document.querySelectorAll('.symptom-cb:checked')).map((el) => el.value);
+      const report = {
+        id: Date.now(),
+        timestamp: new Date().toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }),
+        county,
+        lat: currentCoords.lat || Number((fallback[0] + jitter()).toFixed(4)),
+        lng: currentCoords.lng || Number((fallback[1] + jitter()).toFixed(4)),
+        species: lastResult ? lastResult.species : 'Aedes aegypti',
+        confidence: lastResult ? `${lastResult.confidence}%` : 'Est.',
+        symptoms,
+        action: document.getElementById('actionInput').value
+      };
+
+      const logs = getReports();
+      logs.unshift(report);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(logs));
+
+      // Reset form selections
+      document.querySelectorAll('.symptom-cb').forEach((cb) => (cb.checked = false));
+      updateBadges();
+      showToast('Report saved! View it on the Dashboard.');
+    }
+
+    function deleteReport(id) {
+      const filtered = getReports().filter((r) => r.id !== id);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(filtered));
+      updateBadges();
+      renderDashboard();
+    }
+
+    function resetDemoData() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(DEMO_SEED));
+      updateBadges();
+      renderDashboard();
+      showToast('Demo dataset restored');
+    }
+
+    function exportCSV() {
+      const logs = getReports();
+      const header = 'ID,Timestamp,County,Lat,Lng,Species,Confidence,Symptoms,Action\n';
+      const rows = logs.map((r) =>
+        [r.id, `"${r.timestamp}"`, r.county, r.lat, r.lng, `"${r.species}"`, r.confidence, `"${r.symptoms.join('|')}"`, `"${r.action}"`].join(',')
+      ).join('\n');
+      const blob = new Blob([header + rows], { type: 'text/csv' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'aedeswatch_surveillance_data.csv';
+      a.click();
+    }
+
+    // Dashboard Rendering
+    function renderDashboard() {
+      const allReports = getReports();
+      const query = (document.getElementById('searchInput')?.value || '').toLowerCase();
+      const reports = allReports.filter((r) =>
+        r.county.toLowerCase().includes(query) ||
+        r.species.toLowerCase().includes(query) ||
+        r.action.toLowerCase().includes(query)
+      );
+
+      // KPIs
+      document.getElementById('kpiTotal').textContent = allReports.length;
+      document.getElementById('kpiAedes').textContent = allReports.filter((r) => r.species.toLowerCase().includes('aedes')).length;
+      document.getElementById('kpiLivestock').textContent = allReports.filter((r) => r.symptoms.includes('LSD') || r.symptoms.includes('RVF')).length;
+      document.getElementById('kpiActions').textContent = allReports.filter((r) => r.action !== 'Trap logged only').length;
+
+      // Table
+      const tbody = document.getElementById('reportsTableBody');
+      if (!reports.length) {
+        tbody.innerHTML = '<tr><td colspan="6" class="px-4 py-6 text-center text-slate-500">No matching reports found.</td></tr>';
+      } else {
+        tbody.innerHTML = reports.map((r) => `
+          <tr class="hover:bg-slate-800/40 transition">
+            <td class="px-4 py-3 whitespace-nowrap text-slate-400">${r.timestamp}</td>
+            <td class="px-4 py-3 font-medium text-white">${r.county}</td>
+            <td class="px-4 py-3 italic text-emerald-300">${r.species} <span class="not-italic text-[10px] text-slate-400">(${r.confidence})</span></td>
+            <td class="px-4 py-3">
+              ${r.symptoms.length
+                ? r.symptoms.map((s) => `<span class="inline-block px-1.5 py-0.5 mr-1 rounded text-[10px] font-semibold bg-rose-500/15 text-rose-400">${s}</span>`).join('')
+                : '<span class="text-slate-500">—</span>'}
+            </td>
+            <td class="px-4 py-3 text-slate-300">${r.action}</td>
+            <td class="px-4 py-3 text-right">
+              <button onclick="deleteReport(${r.id})" class="text-slate-500 hover:text-rose-400 p-1"><i class="ph ph-trash"></i></button>
+            </td>
+          </tr>
+        `).join('');
+      }
+
+      renderMap(reports);
+      renderSpeciesChart(allReports);
+      updateClimateChart();
+    }
+
+    function renderMap(reports) {
+      if (!map) {
+        map = L.map('map').setView([1.5, 39.0], 6);
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png?key=cb1_5uez_1_b9a7f2e9cbc39e9fe0e73c5f', {
+          attribution: '&copy; OpenStreetMap'
+        }).addTo(map);
+        markerGroup = L.layerGroup().addTo(map);
+      }
+      markerGroup.clearLayers();
+      reports.forEach((r) => {
+        const hasAlert = r.symptoms.length > 0;
+        const isAedes = r.species.toLowerCase().includes('aedes');
+        const color = hasAlert ? '#f43f5e' : isAedes ? '#fbbf24' : '#34d399';
+        L.circleMarker([r.lat, r.lng], {
+          radius: 7,
+          fillColor: color,
+          color: '#0f172a',
+          weight: 2,
+          fillOpacity: 0.9
+        })
+        .bindPopup(`<div style="color:#0f172a;font-size:12px;"><strong>${r.county}</strong><br/><em>${r.species}</em> (${r.confidence})<br/>Symptoms: ${r.symptoms.join(', ') || 'None'}<br/>Action: ${r.action}</div>`)
+        .addTo(markerGroup);
+      });
+    }
+
+    function renderSpeciesChart(reports) {
+      const counts = {};
+      reports.forEach((r) => { counts[r.species] = (counts[r.species] || 0) + 1; });
+      const ctx = document.getElementById('speciesChart').getContext('2d');
+      if (speciesChart) speciesChart.destroy();
+      speciesChart = new Chart(ctx, {
+        type: 'doughnut',
+        data: {
+          labels: Object.keys(counts),
+          datasets: [{
+            data: Object.values(counts),
+            backgroundColor: ['#34d399', '#fbbf24', '#60a5fa', '#f43f5e', '#a78bfa'],
+            borderWidth: 0
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { position: 'bottom', labels: { color: '#cbd5e1', font: { size: 11 } } }
+          }
+        }
+      });
+    }
+
+    function updateClimateChart() {
+      const rain = Number(document.getElementById('rainSlider').value);
+      const temp = Number(document.getElementById('tempSlider').value);
+      document.getElementById('rainVal').textContent = `${rain >= 0 ? '+' : ''}${rain}%`;
+      document.getElementById('tempVal').textContent = `${temp >= 0 ? '+' : ''}${temp.toFixed(1)}°C`;
+
+      const mult = Math.max(0.5, 1 + (rain / 100) * 0.8 + temp * 0.14);
+      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      const baseAedes = [25, 22, 48, 76, 82, 54, 34, 28, 35, 62, 85, 58];
+      const baseLSD = [12, 10, 22, 40, 48, 30, 18, 14, 20, 34, 52, 36];
+
+      const adv = document.getElementById('advisoryText');
+      if (mult >= 1.45) {
+        adv.innerHTML = '<span class="text-rose-400 font-semibold">HIGH OUTBREAK RISK:</span> Trigger targeted pre-outbreak LSD/RVF livestock vaccination and deploy community water-drainage teams immediately.';
+      } else if (mult >= 1.18) {
+        adv.innerHTML = '<span class="text-amber-400 font-semibold">ELEVATED RISK:</span> Increase trap screening frequency in flood-prone counties (Garissa, Marsabit, Wajir) and advise herders on repellents.';
+      } else {
+        adv.textContent = 'Maintain routine community trap screening and water-trough inspections.';
+      }
+
+      const ctx = document.getElementById('seasonalChart').getContext('2d');
+      if (seasonalChart) seasonalChart.destroy();
+      seasonalChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: months,
+          datasets: [
+            {
+              label: 'Aedes Density Index',
+              data: baseAedes.map((v) => Math.round(v * mult)),
+              borderColor: '#34d399',
+              backgroundColor: 'rgba(52,211,153,0.12)',
+              fill: true,
+              tension: 0.4
+            },
+            {
+              label: 'LSD / RVF Risk Score',
+              data: baseLSD.map((v) => Math.round(v * mult)),
+              borderColor: '#f43f5e',
+              backgroundColor: 'rgba(244,63,94,0.08)',
+              fill: true,
+              tension: 0.4
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            y: { beginAtZero: true, grid: { color: '#1e293b' }, ticks: { color: '#94a3b8' } },
+            x: { grid: { display: false }, ticks: { color: '#94a3b8' } }
+          },
+          plugins: {
+            legend: { labels: { color: '#cbd5e1', font: { size: 11 } } }
+          }
+        }
+      });
+    }
+
+    initGPS();
+    updateBadges();
+  </script>
+  
+</body>
+</html>
